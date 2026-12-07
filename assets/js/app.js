@@ -6,7 +6,10 @@ const CONFIG = {
   bank: { name: "신한은행", account: "110-503-448091", holder: "신동현" },
   smartstore: "https://smartstore.naver.com/",   // 스마트스토어 주소로 교체 (예: https://smartstore.naver.com/giftpick)
   kakao: "@giftpick",                           // 카카오톡 채널 ID
-  bizEmail: "dong041002@naver.com",             // 기업 문의 이메일
+  bizEmail: "dong041002@naver.com",
+  tossClientKey: "test_gck_docs_Ovk5rk1EwkEbP0W43n07xlzm",   // 토스페이먼츠 결제위젯 테스트 키 (실제 판매 시 내 키로 교체)
+  youtube: "https://youtu.be/0C70hUnxdj4",     // 유튜브 영상 주소
+  embedVideo: true,                            // true면 사이트 안에서 바로 재생 (GitHub 버전)             // 기업 문의 이메일
   shipping: 3000,
   freeFrom: 50000,
   depositHours: 24,
@@ -334,7 +337,7 @@ function heroArt(){
 }
 
 /* ---------------- 공통 ---------------- */
-const $ = s => document.querySelector(s);
+const $ = s => document.querySelector(s) || document.createElement("input");   // 그 페이지에 없는 요소는 빈 칸으로
 const won = n => n.toLocaleString("ko-KR") + "원";
 const byId = id => PRODUCTS.find(p => p.id === id);
 const ssUrl = p => p.ss ? CONFIG.smartstore.replace(/\/$/,"") + "/products/" + p.ss : CONFIG.smartstore;
@@ -349,7 +352,7 @@ async function copyText(text, el){
 /* ---------------- 장바구니 ---------------- */
 let cart = {};
 try{ cart = JSON.parse(localStorage.getItem("gp-cart")||"{}") || {}; }catch(e){ cart = {}; }
-Object.keys(cart).forEach(k=>{ if(!byId(k.split("::")[0])) delete cart[k]; });
+/* 없는 상품 정리는 모든 상품이 등록된 뒤(맨 아래 시작 부분)에서 해요 */
 function saveCart(){ try{ localStorage.setItem("gp-cart", JSON.stringify(cart)); }catch(e){} }
 const cartItems = () => Object.entries(cart).map(([k,q])=>{ const [id,opt="",eng=""]=k.split("::"); return {k,p:byId(id),q,opt,eng}; }).filter(x=>x.p&&x.q>0);
 const itemOpt = x => [x.opt, x.eng ? `각인 “${x.eng}”` : ""].filter(Boolean).join(" · ");
@@ -361,7 +364,7 @@ function updateBadge(){ const n=cartQty(); $("#cartCount").textContent = n; $("#
 function renderCart(){
   const items = cartItems(), body=$("#cartBody"), foot=$("#cartFoot");
   if(!items.length){
-    body.innerHTML = `<div class="cart-empty"><p class="serif" style="font-size:20px;color:var(--ink);margin:0 0 8px">아직 담은 선물이 없어요</p><p style="margin:0 0 20px">질문 네 개면 그 사람과 궁합 좋은 선물이 나와요.</p><a class="btn btn-primary" href="#app" data-close>선물 궁합 보러 가기</a></div>`;
+    body.innerHTML = `<div class="cart-empty"><p class="serif" style="font-size:20px;color:var(--ink);margin:0 0 8px">아직 담은 선물이 없어요</p><p style="margin:0 0 20px">질문 네 개면 그 사람과 궁합 좋은 선물이 나와요.</p><a class="btn btn-primary" href="${ROOT}match.html" data-close>선물 궁합 보러 가기</a></div>`;
     foot.innerHTML = ""; foot.hidden = true; return;
   }
   foot.hidden = false;
@@ -1043,9 +1046,312 @@ const TYPES=["INTJ","INTP","ENTJ","ENTP","INFJ","INFP","ENFJ","ENFP","ISTJ","ISF
 let mbSel="ENFP";
 function renderMbti(){
   $("#mbtiGrid").innerHTML=TYPES.map(t=>`<button class="mb g-${t[1]==="N"?(t[2]==="T"?"nt":"nf"):(t[3]==="J"?"sj":"sp")}" type="button" data-mb="${t}" aria-pressed="${t===mbSel}"><b>${t}</b><small>${NICK[t]}</small></button>`).join("");
-  $("#mbtiPanel").innerHTML=`<div class="mp-head"><span class="mbb big">${mbSel}</span><h3>${NICK[mbSel]}</h3><p>${TYPE_LINE[mbSel]}</p><a class="btn btn-ghost" href="#app">띠까지 넣고 궁합 보기</a></div><div class="res">${pick3({mbti:mbSel, budget:100000, seed:mbSel}).map(resCard).join("")}</div>`;
+  $("#mbtiPanel").innerHTML=`<div class="mp-head"><span class="mbb big">${mbSel}</span><h3>${NICK[mbSel]}</h3><p>${TYPE_LINE[mbSel]}</p><a class="btn btn-ghost" href="${ROOT}match.html">띠까지 넣고 궁합 보기</a></div><div class="res">${pick3({mbti:mbSel, budget:100000, seed:mbSel}).map(resCard).join("")}</div>`;
 }
 $("#mbtiGrid").addEventListener("click", e=>{ const b=e.target.closest("[data-mb]"); if(!b) return; mbSel=b.dataset.mb; renderMbti(); });
+
+
+
+/* ==========================================================
+   여러 페이지 모드 — 메뉴마다 다른 페이지, 상품마다 상세 페이지, 결제 페이지
+   ========================================================== */
+const ROOT = window.GP_ROOT || "";
+const PAGE = document.body.dataset.page || "home";
+const productUrl = id => `${ROOT}products/${id}.html`;
+const goCheckout = () => { location.href = ROOT + "checkout.html"; };
+
+/* 상세 보기 = 상세 페이지로 이동 */
+function openProduct(id){ location.href = productUrl(id); }
+
+/* 상품 카드: 사진·이름은 상세 페이지 링크, 옵션 없는 상품은 담기·바로 구매 한 번에 */
+function cardHTML(p){
+  const tag = p.isNew ? "NEW" : p.price < 10000 ? "1만 원 이하" : p.occ.includes("졸업") && p.occ.length===1 ? "졸업 선물" : p.occ[0]+" 선물";
+  const n = optVals(p).length, needOpt = p.eng || n>1, url = productUrl(p.id);
+  const acts = needOpt
+    ? `<a class="add" href="${url}">옵션 선택</a>`
+    : `<button class="add" type="button" data-add="${p.id}">담기</button><button class="add buy" type="button" data-buy="${p.id}">바로 구매</button>`;
+  return `<article class="card"><a class="pic" href="${url}" aria-label="${p.name} 상세 페이지">${art(p)}<span class="tag">${tag}</span><span class="el" style="--c:${E[EL[p.id]].c}" title="${E[EL[p.id]].name} 기운">${EL[p.id]}</span></a><div><p class="mk">${p.maker.split(" · ")[0]}</p><h3><a href="${url}">${p.name}</a></h3><p class="sub">${p.sub}${n>1?` · ${p.opt.label} ${n}종`:""}</p></div><div class="row"><span class="price">${won(p.price)}</span><div class="acts">${acts}</div></div></article>`;
+}
+document.addEventListener("click", e=>{
+  const b=e.target.closest("[data-buy]"); if(!b) return;
+  addToCart(b.dataset.buy); goCheckout();
+});
+document.addEventListener("click", e=>{ if(e.target.closest('[data-nav="usecard"]')) setTimeout(saveCo, 0); });
+
+/* 주문서 설정 기억 (페이지를 옮겨도 메시지 카드·포장 선택 유지) */
+function saveCo(){ try{ localStorage.setItem("gp-co", JSON.stringify(co)); }catch(e){} }
+try{ Object.assign(co, JSON.parse(localStorage.getItem("gp-co")||"{}")); }catch(e){}
+if(!["card","bank","smartstore"].includes(co.pay)) co.pay="card";
+
+/* ---------------- 상품 상세 페이지 ---------------- */
+function renderProductPage(){
+  const p = byId(document.body.dataset.product); if(!p) return;
+  const vals = optVals(p), el = EL[p.id], tr = TRAIT[p.id]||"";
+  pdState = {id:p.id, opt: vals[0] ? vals[0].name : "", qty:1, shot:0};
+  try{ const seen=JSON.parse(localStorage.getItem("gp-seen")||"[]").filter(x=>x!==p.id); seen.unshift(p.id); localStorage.setItem("gp-seen", JSON.stringify(seen.slice(0,12))); }catch(e){}
+  const same = PRODUCTS.filter(x=>x.id!==p.id && x.id!=="luckybox" && x.cat===p.cat);
+  const others = PRODUCTS.filter(x=>x.id!==p.id && x.id!=="luckybox" && x.cat!==p.cat && x.rel.some(r=>p.rel.includes(r)));
+  const rel = [...same, ...others].sort((a,b)=>hash(p.id+a.id)%97-hash(p.id+b.id)%97).slice(0,4);
+  const list = PRODUCTS.filter(x=>x.id!=="luckybox"), i = list.findIndex(x=>x.id===p.id);
+  const prev = list[(i-1+list.length)%list.length], next = list[(i+1)%list.length];
+  const rows = [["품명",p.name],["상품번호",p.code],["용량 · 크기",p.spec.size],["소재 · 성분",p.spec.material],["제조국",p.spec.origin],["제조 · 공급",p.maker],["주의사항",p.spec.note||"상세 설명 참고"],["품질보증기준","관련 법 및 소비자분쟁해결기준에 따름"],["A/S 책임자",`GIFT PICK 고객센터 · ${CONFIG.bizEmail}`]];
+  const mbLetters = [...tr].map(c=>({E:"외향 E",I:"내향 I",S:"현실 S",N:"직관 N",T:"사고 T",F:"감정 F",J:"계획 J",P:"즉흥 P"})[c]).filter(Boolean);
+  const elLine = el==="✦" ? "띠와 오행에 맞춰 골라 담는 선물이라 어떤 기운에도 잘 맞아요." : `${E[el].name}(${el})의 ${E[el].kw} 기운을 담은 선물이에요. ${GEN_BY[el]}(${E[GEN_BY[el]].name}) 기운을 가진 분에게는 ${GEN_NAME[GEN_BY[el]]}로 힘을 보태고, 같은 ${el} 기운인 분과는 찰떡이에요.`;
+  $("#pdBody").innerHTML = `
+  <nav class="crumb" aria-label="현재 위치"><a href="${ROOT}index.html">홈</a><span>›</span><a href="${ROOT}shop.html">전체 선물</a><span>›</span><span>${p.cat}</span><span>›</span><b>${p.name}</b></nav>
+  <div class="pd pd-page">
+    <div class="pd-gal"><div class="pd-art" id="pdMain"></div><div class="pd-thumbs" id="pdThumbs"></div></div>
+    <div class="pd-info">
+      <div class="eyebrow">${esc(p.maker.split(" · ")[0])}</div>
+      <div><h1>${p.name}</h1><p class="hint" style="margin:6px 0 0">상품번호 ${p.code} · ${p.sub}</p></div>
+      <span class="price big">${won(p.price)}</span>
+      <p style="margin:0;color:var(--mute)">${p.desc}</p>
+      <div class="pd-badges"><span class="elb" style="--c:${E[el].c}">${el}</span><span class="chip-s">${E[el].name} 기운</span>${mbLetters.map(m=>`<span class="chip-s">${m}</span>`).join("")}</div>
+      ${vals.length>1 ? `<div class="f"><label for="pdOpt">${p.opt.label}</label><select id="pdOpt">${vals.map(v=>`<option>${v.name}</option>`).join("")}</select></div>` : ""}
+      ${p.eng ? `<div class="f"><label for="pdEng">각인 문구 · ${p.eng.hint}</label><input id="pdEng" maxlength="${p.eng.max}" placeholder="${p.eng.ph}"></div>` : ""}
+      <div class="pd-buy"><div class="qty" style="margin:0"><button type="button" id="pdMinus" aria-label="수량 줄이기">−</button><span id="pdQty">1</span><button type="button" id="pdPlus" aria-label="수량 늘리기">+</button></div><span class="price" id="pdTotal">${won(p.price)}</span></div>
+      <div class="pd-actions two">
+        <button class="btn btn-ghost btn-block" type="button" id="pdAdd">장바구니 담기</button>
+        <button class="btn btn-rose btn-block" type="button" id="pdBuyNow">바로 구매</button>
+      </div>
+      <a class="btn btn-nv btn-block" href="${ssUrl(p)}" target="_blank" rel="noopener"><span class="nv-mark" aria-hidden="true"><svg viewBox="0 0 10 10"><path d="M1 1h2.6l3 4.3V1H9v8H6.4l-3-4.3V9H1z" fill="#fff"/></svg></span>스마트스토어에서 구매</a>
+      <dl><dt>추천 대상</dt><dd>${p.rel.join(", ")}</dd><dt>어울리는 날</dt><dd>${p.occ.filter(o=>o!=="그냥").join(", ")||"언제든"}</dd><dt>배송</dt><dd>공방 직배송 · 결제 확인 후 1~2일 내 출고 · 5만 원 이상 무료배송</dd></dl>
+    </div>
+  </div>
+  <div class="pd-more">
+    <section class="pd-sec"><h2>선물 궁합 포인트</h2><p>${elLine}</p>${mbLetters.length?`<p>MBTI로 보면 <b>${mbLetters.join(", ")}</b> 성향인 분이 특히 좋아해요.</p>`:""}<p>${p.rel.join(", ")}에게 많이 고르고, ${p.occ.filter(o=>o!=="그냥").join(", ")||"특별한 날 없이"} 선물로 잘 어울려요.</p><a class="btn btn-ghost" href="${ROOT}match.html">내 상황으로 궁합 보기</a></section>
+    <section class="pd-sec"><h2>상품정보 제공고시</h2><table class="spec"><tbody>${rows.map(([k,v])=>`<tr><th scope="row">${k}</th><td>${esc(v)}</td></tr>`).join("")}</tbody></table></section>
+    <section class="pd-sec"><h2>배송 · 교환 · 환불</h2><ul><li>결제 확인 후 제휴 공방에서 1~2영업일 안에 출고하고, 보통 다음 날 도착해요.</li><li>배송비 ${won(CONFIG.shipping)} · ${won(CONFIG.freeFrom)} 이상 무료 · 제주·도서산간 추가 배송비가 있어요.</li><li>상품을 받은 날로부터 7일 안에 청약철회를 신청할 수 있어요. 단순 변심 반품은 왕복 배송비가 들어요.</li><li>각인·메시지 카드를 작성한 상품은 제작이 시작되면 취소할 수 없어요.</li></ul></section>
+  </div>
+  <section class="pd-related"><h2>함께 보면 좋은 선물</h2><div class="grid">${rel.map(cardHTML).join("")}</div></section>
+  <nav class="pd-pn" aria-label="다른 상품"><a href="${productUrl(prev.id)}">← ${prev.name}</a><a href="${ROOT}shop.html">전체 선물 보기</a><a href="${productUrl(next.id)}">${next.name} →</a></nav>`;
+  renderPdGallery();
+}
+$("#pdBody").addEventListener("click", e=>{
+  if(!e.target.closest("#pdBuyNow")) return;
+  const p=byId(pdState.id), inp=$("#pdEng"), eng = inp && inp.isConnected ? inp.value.trim().replace(/:/g,"") : "";
+  if(p.eng && !eng){ inp.focus(); toast("각인 문구를 적어주세요. 각인 없이 받으려면 ‘없음’이라고 적어주세요."); return; }
+  addToCart(p.id, pdState.qty, pdState.opt, eng); goCheckout();
+});
+
+/* ---------------- 결제 페이지 ---------------- */
+function fees(){
+  const sub=subtotal(), q=cartQty(), gift = co.pay!=="smartstore";
+  const wrap = gift && co.wrap==="premium" ? CONFIG.wrapPremium*q : 0;
+  const card = gift && co.card ? CONFIG.cardFee : 0;
+  const ship = sub>=CONFIG.freeFrom || sub===0 ? 0 : CONFIG.shipping;
+  return {sub, wrap, card, ship, total: sub+wrap+card+ship};
+}
+function sumHTML(){
+  const f=fees();
+  const items = `<div class="sum-items">${cartItems().map(x=>`<div><span>${x.p.name}${itemOpt(x)?` <span class="hint">(${esc(itemOpt(x))})</span>`:""} × ${x.q}</span><span class="price" style="font-weight:500">${won(x.p.price*x.q)}</span></div>`).join("")}</div>`;
+  if(co.pay==="smartstore") return items+`<p class="hint">포장·메시지 카드·배송비는 스마트스토어 상품 옵션에서 선택하고 결제돼요.</p><div class="sum-total"><span>상품 금액</span><b>${won(f.sub)}</b></div>`;
+  return items+`<div class="sum-line"><span>상품 금액</span><span>${won(f.sub)}</span></div><div class="sum-line"><span>포장</span><span>${f.wrap?won(f.wrap):"기본 무료"}</span></div><div class="sum-line"><span>메시지 카드</span><span>${f.card?won(f.card):"—"}</span></div><div class="sum-line"><span>배송비</span><span>${f.ship?won(f.ship):"무료"}</span></div><div class="sum-total"><span>${co.pay==="bank"?"입금하실 금액":"결제 금액"}</span><b>${won(f.total)}</b></div>`;
+}
+const SUBMIT_LABEL = {card:"결제하기", bank:"계좌이체로 주문하기", smartstore:"스마트스토어로 이동"};
+function openCheckout(){ if(PAGE!=="checkout"){ goCheckout(); return; } renderCheckout(); }
+function renderCheckout(){
+  if(!cartItems().length){
+    $("#coBody").innerHTML = `<div class="cart-empty"><p class="serif" style="font-size:22px;color:var(--ink);margin:0 0 8px">장바구니가 비어 있어요</p><p style="margin:0 0 20px">선물을 고르면 이 페이지에서 바로 결제할 수 있어요.</p><div class="cta-row" style="justify-content:center"><a class="btn btn-rose" href="${ROOT}match.html">선물 궁합 보러 가기</a><a class="btn btn-ghost" href="${ROOT}shop.html">전체 선물 보기</a></div></div>`;
+    return;
+  }
+  const g = co.pay!=="smartstore";
+  $("#coBody").innerHTML = `<form class="co" id="coForm" novalidate>
+   <div class="co-form">
+    <fieldset><legend>결제 방법</legend>
+      <div class="radio-cards three">
+        <label class="rc"><input type="radio" name="pay" value="card" ${co.pay==="card"?"checked":""}><b>카드 · 간편결제</b><small>토스페이먼츠 결제창</small></label>
+        <label class="rc"><input type="radio" name="pay" value="bank" ${co.pay==="bank"?"checked":""}><b>무통장 입금</b><small>${CONFIG.depositHours}시간 안에 입금</small></label>
+        <label class="rc"><input type="radio" name="pay" value="smartstore" ${co.pay==="smartstore"?"checked":""}><b><span class="nv-mark" aria-hidden="true"><svg viewBox="0 0 10 10"><path d="M1 1h2.6l3 4.3V1H9v8H6.4l-3-4.3V9H1z" fill="#fff"/></svg></span>스마트스토어</b><small>네이버페이 · 포인트</small></label>
+      </div>
+    </fieldset>
+    <fieldset id="fsSS" ${co.pay==="smartstore"?"":"disabled"}><p class="hint">스마트스토어에서는 주문자·배송지 정보를 네이버에서 입력해요. ‘스마트스토어로 이동’을 누르면 담은 상품별 결제 링크가 나와요.</p></fieldset>
+    <fieldset id="fsInfo" ${g?"":"disabled"}>
+      <legend>주문하시는 분</legend>
+      <div class="f-row"><div class="f"><label for="oName">이름</label><input id="oName" name="oName" required autocomplete="name"></div><div class="f"><label for="oPhone">휴대폰 번호</label><input id="oPhone" name="oPhone" required inputmode="tel" autocomplete="tel" placeholder="010-0000-0000" pattern="[0-9\\-\\s]{9,14}"></div></div>
+      <div class="f"><label for="oEmail">이메일 (결제 영수증)</label><input id="oEmail" name="oEmail" type="email" autocomplete="email" placeholder="선택 입력"></div>
+      <legend style="margin-top:12px">받는 분</legend>
+      <div class="radio-cards">
+        <label class="rc"><input type="radio" name="dmode" value="known" ${co.dmode!=="ask"?"checked":""}><b>주소를 알아요</b><small>지금 배송지를 적을게요</small></label>
+        <label class="rc"><input type="radio" name="dmode" value="ask" ${co.dmode==="ask"?"checked":""}><b>주소를 몰라요</b><small>받는 분이 직접 주소를 남겨요</small></label>
+      </div>
+      <label class="check"><input type="checkbox" id="same">주문하는 분과 같아요 (내가 받을게요)</label>
+      <div class="f-row"><div class="f"><label for="rName">이름</label><input id="rName" name="rName" required></div><div class="f"><label for="rPhone">휴대폰 번호</label><input id="rPhone" name="rPhone" required inputmode="tel" placeholder="010-0000-0000" pattern="[0-9\\-\\s]{9,14}"></div></div>
+      <p class="hint" id="askHint" ${co.dmode==="ask"?"":"hidden"}>결제가 확인되면 GIFT PICK이 받는 분께 문자로 선물 소식을 전하고 주소를 받아요. 선물 내용은 열어볼 때까지 비밀이에요.</p>
+      <fieldset id="fsAddr" ${co.dmode!=="ask"?"":"disabled"}>
+        <div class="f"><label for="addr">주소</label><input id="addr" name="addr" required autocomplete="street-address" placeholder="도로명 주소와 우편번호"></div>
+        <div class="f"><label for="addr2">상세 주소</label><input id="addr2" name="addr2" placeholder="동 · 호수"></div>
+      </fieldset>
+      <div class="f"><label for="memo">배송 메모 · 각인 문구</label><input id="memo" name="memo" placeholder="예) 문 앞에 놓아주세요"></div>
+      <legend style="margin-top:12px">선물 마무리</legend>
+      <div class="radio-cards">
+        <label class="rc"><input type="radio" name="wrap" value="basic" ${co.wrap!=="premium"?"checked":""}><b>기본 포장</b><small>크라프트 박스 · 무료</small></label>
+        <label class="rc"><input type="radio" name="wrap" value="premium" ${co.wrap==="premium"?"checked":""}><b>프리미엄 래핑</b><small>로즈 하드박스 + 리본 · 상품당 ${won(CONFIG.wrapPremium)}</small></label>
+      </div>
+      <label class="check"><input type="checkbox" id="cardOn" ${co.card?"checked":""}>메시지 카드 넣기 (+${won(CONFIG.cardFee)})</label>
+      <div class="f" id="cardBox" ${co.card?"":"hidden"}><label for="cardMsg">카드에 적을 내용 (최대 120자)</label><textarea id="cardMsg" maxlength="120" placeholder="손글씨로 옮겨 적어 드려요">${esc(co.cardMsg||"")}</textarea><div class="card-preview" aria-label="메시지 카드 미리보기"><span class="to" id="cpTo">TO. 받는 분</span><span id="cpText"></span><span class="from" id="cpFrom">from. 보내는 분</span></div></div>
+    </fieldset>
+    <fieldset id="fsBank" ${co.pay==="bank"?"":"disabled"}>
+      <legend>입금 정보</legend>
+      <div class="acct"><div><div class="hint">${CONFIG.bank.name} · 예금주 ${CONFIG.bank.holder}</div><code>${CONFIG.bank.account}</code></div><button class="copy" type="button" data-copy="acct">계좌번호 복사</button></div>
+      <div class="f"><label for="payer">입금자명</label><input id="payer" name="payer" required placeholder="통장에 찍히는 이름"></div>
+    </fieldset>
+    <fieldset id="fsToss" ${co.pay==="card"?"":"disabled"}>
+      <legend>결제 수단 선택</legend>
+      <div id="payment-method"></div><div id="agreement"></div>
+      <p class="hint toss-status" id="tossStatus">결제창을 불러오는 중이에요…</p>
+      <p class="hint">테스트 모드 결제창이에요. 카드 정보를 넣어도 실제로 돈이 빠져나가지 않아요.</p>
+    </fieldset>
+    <label class="check"><input type="checkbox" id="agree" required>주문 내용과 교환·환불 규정을 확인했고, 배송을 위한 개인정보 수집·이용에 동의해요.</label>
+   </div>
+   <aside class="co-sum"><h3 style="margin:0;font-size:15px">주문 요약</h3><div id="sumBox">${sumHTML()}</div>
+     <button class="btn btn-rose btn-block" type="submit" id="coSubmit">${SUBMIT_LABEL[co.pay]}</button>
+     <p class="hint" id="coErr" role="alert" style="color:var(--rose)"></p>
+     <a class="hint" href="${ROOT}shop.html" style="text-align:center">쇼핑 계속하기</a>
+   </aside>
+  </form>`;
+  bindCheckout();
+  if(co.pay==="card") mountToss();
+}
+function bindCheckout(){
+  const f=$("#coForm");
+  f.addEventListener("change", e=>{
+    const t=e.target;
+    if(t.name==="pay"){ co.pay=t.value; $("#fsInfo").disabled = co.pay==="smartstore"; $("#fsBank").disabled = co.pay!=="bank"; $("#fsSS").disabled = co.pay!=="smartstore"; $("#fsToss").disabled = co.pay!=="card"; $("#coSubmit").textContent = SUBMIT_LABEL[co.pay]; if(co.pay==="card") mountToss(); }
+    if(t.name==="wrap") co.wrap=t.value;
+    if(t.id==="cardOn"){ co.card=t.checked; $("#cardBox").hidden=!t.checked; }
+    if(t.name==="dmode"){ co.dmode=t.value; $("#fsAddr").disabled = co.dmode==="ask"; $("#askHint").hidden = co.dmode!=="ask"; }
+    if(t.id==="same" && t.checked){ $("#rName").value=$("#oName").value; $("#rPhone").value=$("#oPhone").value; updatePreview(); }
+    $("#sumBox").innerHTML = sumHTML(); saveCo(); syncTossAmount();
+  });
+  f.addEventListener("input", e=>{ if(e.target.id==="cardMsg"){ co.cardMsg=e.target.value; saveCo(); } if(["cardMsg","rName","oName"].includes(e.target.id)) updatePreview(); });
+  updatePreview();
+  f.addEventListener("submit", async e=>{
+    e.preventDefault();
+    if(!f.checkValidity()){ $("#coErr").textContent = $("#agree").checked ? "빈 칸이나 형식이 맞지 않는 칸을 확인해 주세요." : "주문 동의에 체크해 주세요."; f.reportValidity(); return; }
+    $("#coErr").textContent="";
+    if(co.pay==="bank") return finishBank();
+    if(co.pay==="smartstore") return finishSS();
+    payWithToss();
+  });
+}
+function orderLines(no){
+  const v=id=>{ const el=$("#"+id); return el && el.isConnected ? el.value.trim() : ""; };
+  return [`[GIFT PICK 주문]`,`주문번호: ${no}`,`상품: ${cartItems().map(x=>`${x.p.name}${itemOpt(x)?` (${itemOpt(x)})`:""} ×${x.q}`).join(", ")}`,`포장: ${co.wrap==="premium"?"프리미엄 래핑":"기본 포장"}`,`메시지 카드: ${co.card?(co.cardMsg||"(내용 미입력)"):"없음"}`,`주문자: ${v("oName")} / ${v("oPhone")}`,`받는 분: ${v("rName")} / ${v("rPhone")}`, co.dmode==="ask" ? `주소: 모름 — 받는 분께 주소 요청 필요` : `주소: ${v("addr")} ${v("addr2")}`,`메모: ${v("memo")||"-"}`].join("\n");
+}
+
+/* 토스페이먼츠 결제위젯 (테스트 키) */
+let tossWidgets=null, tossReady=false, tossLoading=null;
+function loadScriptOnce(src){ return new Promise((res,rej)=>{ if(window.TossPayments) return res(); const s=document.createElement("script"); s.src=src; s.onload=res; s.onerror=()=>rej(new Error("결제 모듈을 불러오지 못했어요")); setTimeout(()=>rej(new Error("결제 모듈 응답이 없어요")), 12000); document.head.appendChild(s); }); }
+function mountToss(){
+  if(tossReady || tossLoading) return tossLoading;
+  const st=$("#tossStatus");
+  tossLoading = (async()=>{
+    try{
+      await loadScriptOnce("https://js.tosspayments.com/v2/standard");
+      const tp = TossPayments(CONFIG.tossClientKey);
+      tossWidgets = tp.widgets({customerKey: TossPayments.ANONYMOUS});
+      await tossWidgets.setAmount({currency:"KRW", value: fees().total});
+      await Promise.all([
+        tossWidgets.renderPaymentMethods({selector:"#payment-method", variantKey:"DEFAULT"}),
+        tossWidgets.renderAgreement({selector:"#agreement", variantKey:"AGREEMENT"})
+      ]);
+      tossReady=true; st.hidden=true;
+    }catch(err){
+      tossReady=false; tossLoading=null;
+      st.hidden=false; st.textContent="결제창을 불러오지 못했어요. 인터넷 연결을 확인하거나 무통장 입금으로 주문해 주세요.";
+    }
+  })();
+  return tossLoading;
+}
+function syncTossAmount(){ if(tossReady && tossWidgets) tossWidgets.setAmount({currency:"KRW", value: fees().total}).catch(()=>{}); }
+async function payWithToss(){
+  if(!tossReady){ await mountToss(); if(!tossReady){ $("#coErr").textContent="결제창이 아직 준비되지 않았어요. 잠시 후 다시 눌러주세요."; return; } }
+  const items=cartItems(), f=fees(), no=orderNo().replace(/[^A-Za-z0-9_-]/g,"-");
+  const name = items[0].p.name + (items.length>1 ? ` 외 ${items.length-1}건` : "");
+  const v=id=>$("#"+id).value.trim();
+  try{ localStorage.setItem("gp-pending", JSON.stringify({no, total:f.total, name, text:orderLines(no), at:Date.now()})); }catch(e){}
+  const base = new URL(".", location.href).href;
+  try{
+    await tossWidgets.requestPayment({
+      orderId: no, orderName: name,
+      successUrl: base + "success.html", failUrl: base + "fail.html",
+      customerName: v("oName"), customerEmail: v("oEmail") || undefined,
+      customerMobilePhone: v("oPhone").replace(/\D/g,"")
+    });
+  }catch(err){ $("#coErr").textContent = err && err.message ? err.message : "결제가 취소됐어요."; }
+}
+/* 스마트스토어 안내 (페이지용) */
+function finishSS(){
+  $("#coTitle").textContent = "스마트스토어 결제";
+  $("#coBody").innerHTML = `<div class="done"><div><div class="eyebrow">Naver Smart Store</div><h2>상품별로 결제를 이어가세요</h2><p class="ono">버튼을 누르면 새 창에서 스마트스토어 상품 페이지가 열려요. 포장·메시지 카드는 상품 옵션에서 고를 수 있어요.</p></div>
+    <div class="ss-list">${cartItems().map(x=>`<div class="ss-item"><div><b style="font-weight:500">${x.p.name}</b><div class="hint">${itemOpt(x)?esc(itemOpt(x))+" · ":""}${x.q}개 · ${won(x.p.price*x.q)}</div></div><a class="btn btn-nv" style="padding:10px 16px;font-size:14px" href="${ssUrl(x.p)}" target="_blank" rel="noopener"><span class="nv-mark" aria-hidden="true"><svg viewBox="0 0 10 10"><path d="M1 1h2.6l3 4.3V1H9v8H6.4l-3-4.3V9H1z" fill="#fff"/></svg></span>결제하러 가기</a></div>`).join("")}</div>
+    <a class="btn btn-ghost" href="${ROOT}shop.html">쇼핑 계속하기</a></div>`;
+}
+
+/* 결제 완료 · 실패 페이지 */
+function renderResult(){
+  const q=new URLSearchParams(location.search);
+  if(PAGE==="success"){
+    let pend={}; try{ pend=JSON.parse(localStorage.getItem("gp-pending")||"{}"); }catch(e){}
+    const amount=Number(q.get("amount")||0), orderId=q.get("orderId")||"", ok = pend.no===orderId && Number(pend.total)===amount;
+    $("#resBody").innerHTML = ok || orderId ? `<div class="done">
+      <div><span class="sticker s-mint">결제 완료</span><h1 style="margin-top:14px">선물 주문이 접수됐어요</h1><p class="ono">주문번호 ${esc(orderId)}</p></div>
+      <div class="done-box"><div><div class="k">결제 금액</div><div class="v" style="font-size:26px;color:var(--rose)">${won(amount)}</div></div><div><div class="k">주문 상품</div><div class="v">${esc(pend.name||"")}</div></div><div><div class="k">결제 방식</div><div class="v">${q.get("paymentType")==="NORMAL"||!q.get("paymentType")?"카드 · 간편결제":esc(q.get("paymentType"))}</div></div></div>
+      ${ok ? "" : `<p class="hint" style="color:var(--rose)">주문 정보와 결제 금액이 맞지 않아요. 고객센터로 주문번호를 알려주세요.</p>`}
+      ${pend.text ? `<div style="display:grid;gap:10px"><p style="margin:0">아래 주문 내용을 카카오톡 채널 <b>${CONFIG.kakao}</b>로 보내주시면 출고 일정을 더 빨리 안내해 드려요.</p><pre id="orderText">${esc(pend.text)}</pre><button class="btn btn-primary" type="button" id="copyOrder">주문 내용 복사</button></div>` : ""}
+      <p class="hint">테스트 모드 결제라 실제로 돈이 빠져나가지 않았어요.</p>
+      <div class="cta-row"><a class="btn btn-rose" href="${ROOT}index.html">홈으로</a><a class="btn btn-ghost" href="${ROOT}shop.html">다른 선물 보기</a></div></div>`
+      : `<div class="done"><h1>결제 정보를 찾을 수 없어요</h1><a class="btn btn-rose" href="${ROOT}checkout.html">결제 페이지로</a></div>`;
+    if(ok){ cart={}; saveCart(); updateBadge(); try{ localStorage.removeItem("gp-pending"); }catch(e){} }
+    const c=$("#copyOrder"); if(c.isConnected) c.addEventListener("click", ()=>copyText(pend.text, $("#orderText")));
+  }
+  if(PAGE==="fail"){
+    $("#resBody").innerHTML = `<div class="done"><div><span class="sticker s-butter">결제 실패</span><h1 style="margin-top:14px">결제가 완료되지 않았어요</h1><p class="ono">${esc(q.get("message")||"결제를 취소했거나 문제가 생겼어요.")}${q.get("code")?` (코드 ${esc(q.get("code"))})`:""}</p></div><p>장바구니는 그대로 남아 있어요. 다시 시도하거나 무통장 입금으로 주문할 수 있어요.</p><div class="cta-row"><a class="btn btn-rose" href="${ROOT}checkout.html">다시 결제하기</a><a class="btn btn-ghost" href="${ROOT}help.html">고객센터</a></div></div>`;
+  }
+}
+
+/* 홈: 새로 들어온 선물 · 최근 본 선물 */
+function renderHomeExtras(){
+  const g=$("#newGrid"); if(g.isConnected) g.innerHTML = PRODUCTS.filter(p=>p.isNew && p.id!=="luckybox").slice(-8).reverse().map(cardHTML).join("");
+  const s=$("#seenGrid");
+  if(s.isConnected){ let seen=[]; try{ seen=JSON.parse(localStorage.getItem("gp-seen")||"[]"); }catch(e){}
+    const ps=seen.map(byId).filter(Boolean).slice(0,4); s.closest("section").hidden = !ps.length; s.innerHTML = ps.map(cardHTML).join(""); }
+}
+
+/* ---------------- 로그인 표시 (위쪽 메뉴 옆) ---------------- */
+const USER_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>`;
+function gpUser(){ try{ return JSON.parse(localStorage.getItem("gp-user") || "null"); }catch(e){ return null; } }
+function renderAuth(){
+  const wrap = document.querySelector("header.top .wrap"), cart = document.getElementById("openCart");
+  if(!wrap || !cart) return;
+  let box = document.getElementById("authBox");
+  if(!box){ box = document.createElement("div"); box.id = "authBox"; box.className = "auth"; wrap.insertBefore(box, cart); }
+  const u = gpUser();
+  if(!u){
+    box.innerHTML = `<a class="auth-btn" aria-label="로그인" href="${ROOT}login.html"${PAGE==="login" ? ' aria-current="page"' : ""}>${USER_ICON}<span>로그인</span></a>`;
+    return;
+  }
+  const label = {kakao:"카카오", naver:"네이버", demo:"체험"}[u.provider] || "";
+  box.innerHTML = `<button class="auth-btn me" type="button" aria-expanded="false" aria-controls="authMenu" aria-label="내 계정 메뉴"><span class="av ${u.provider}"></span><span class="nm"></span></button>
+    <div class="auth-menu" id="authMenu" hidden><b class="nm"></b><small>${label} 계정으로 로그인했어요</small><a href="${ROOT}login.html">내 정보</a><button type="button" data-logout>로그아웃</button></div>`;
+  box.querySelectorAll(".nm").forEach(n => n.textContent = u.nickname + "님");
+  const av = box.querySelector(".av");
+  if(u.image){ const im = new Image(); im.alt = ""; im.referrerPolicy = "no-referrer"; im.onerror = () => { av.textContent = u.nickname.slice(0,1); }; im.src = u.image; av.appendChild(im); }
+  else av.textContent = u.nickname.slice(0,1);
+  const btn = box.querySelector(".auth-btn"), menu = box.querySelector(".auth-menu");
+  btn.addEventListener("click", e => { e.stopPropagation(); menu.hidden = !menu.hidden; btn.setAttribute("aria-expanded", String(!menu.hidden)); });
+  menu.querySelector("[data-logout]").addEventListener("click", () => {
+    try{ localStorage.removeItem("gp-user"); }catch(e){}
+    window.dispatchEvent(new Event("gp-auth"));
+    if(typeof toast === "function") toast("로그아웃했어요");
+  });
+}
+document.addEventListener("click", e => { const m = document.getElementById("authMenu"); if(m && !m.hidden && !e.target.closest("#authBox")){ m.hidden = true; } });
+document.addEventListener("keydown", e => { const m = document.getElementById("authMenu"); if(e.key === "Escape" && m && !m.hidden){ m.hidden = true; } });
+window.addEventListener("gp-auth", renderAuth);
+window.addEventListener("storage", e => { if(e.key === "gp-user") renderAuth(); });
+function prefillOrderer(){ const u = gpUser(), f = document.getElementById("oName"); if(u && f && !f.value && u.provider !== "demo") f.value = u.nickname; }
 
 /* ---------------- 시작 ---------------- */
 $("#heroMini").innerHTML = art(byId("lamp"));
@@ -1054,5 +1360,18 @@ $("#bankAcct").textContent = CONFIG.bank.account;
 $("#bizEmail").textContent = CONFIG.bizEmail;
 $("#kakaoId").textContent = CONFIG.kakao;
 $("#storeLink").href = CONFIG.smartstore;
+if(CONFIG.youtube){
+  $("#ytLink").href = CONFIG.youtube;
+  const vid = (CONFIG.youtube.match(/(?:youtu\.be\/|v=|shorts\/|embed\/)([\w-]{11})/)||[])[1];
+  if(CONFIG.embedVideo && vid){ const box=$("#ytEmbed"); box.innerHTML=`<iframe src="https://www.youtube-nocookie.com/embed/${vid}?rel=0" title="GIFT PICK 15초 소개 영상" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen loading="lazy"></iframe>`; box.hidden=false; }
+}
+else { const y=$("#ytLink"); y.textContent="영상 곧 공개"; y.setAttribute("aria-disabled","true"); y.removeAttribute("target"); y.addEventListener("click", e=>{ e.preventDefault(); toast("소개 영상은 곧 유튜브에 올라와요"); }); }
 $("#depositRule").textContent = `주문번호와 결제 금액이 나오면 ${CONFIG.depositHours}시간 안에 아래 계좌로 입금하세요.`;
+Object.keys(cart).forEach(k=>{ if(!byId(k.split("::")[0])) delete cart[k]; }); saveCart();
 renderGrid(); renderApp(); updateBadge(); renderLuck(); renderDrop(); renderMbti();
+if(PAGE==="product") renderProductPage();
+if(PAGE==="checkout") renderCheckout();
+if(PAGE==="success" || PAGE==="fail") renderResult();
+if(PAGE==="home") renderHomeExtras();
+renderAuth();
+if(PAGE==="checkout"){ prefillOrderer(); new MutationObserver(prefillOrderer).observe(document.getElementById("coBody"), {childList:true}); }

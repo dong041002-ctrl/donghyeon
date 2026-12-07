@@ -39,7 +39,7 @@ button,input{font:inherit}
 
 /* 헤더 */
 header{display:flex; align-items:center; gap:8px}
-.brand{flex:1; min-width:0; white-space:nowrap; font-size:24px; color:#fff; letter-spacing:.5px; text-shadow:0 3px 0 var(--box-dark), 0 0 1px var(--box-dark)}
+.brand{display:block; text-decoration:none; flex:1; min-width:0; white-space:nowrap; font-size:24px; color:#fff; letter-spacing:.5px; text-shadow:0 3px 0 var(--box-dark), 0 0 1px var(--box-dark)}
 .brand small{display:flex; align-items:center; gap:6px; font-size:13px; color:#fff; text-shadow:0 1px 0 var(--box-dark); letter-spacing:0}
 .mtag{font-size:11px; color:var(--ink); background:var(--sun); border-radius:99px; padding:1px 9px; text-shadow:none; box-shadow:0 2px 0 var(--ribbon-dark)}
 .mtag.easy{background:#9FF0CB; box-shadow:0 2px 0 #3FA374} .mtag.hot{background:#FFB199; box-shadow:0 2px 0 #E2471F}
@@ -331,7 +331,7 @@ header{display:flex; align-items:center; gap:8px}
 <body>
 <div class="app" id="app">
   <header>
-    <div class="brand">GIFT PICK<small>픽이 잡기 <span class="mtag" id="modeTag">보통맛</span></small></div>
+    <a class="brand" href="../index.html" aria-label="GIFT PICK 홈으로 가기">GIFT PICK<small>픽이 잡기 <span class="mtag" id="modeTag">보통맛</span></small></a>
     <div class="best">최고 <b id="best">0</b>점</div>
     <button class="icon-btn" id="rankBtn" aria-label="순위표 보기"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0z"/><path d="M17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3"/></svg></button>
     <button class="icon-btn" id="soundBtn" aria-label="소리 끄기" aria-pressed="false"></button>
@@ -376,7 +376,10 @@ header{display:flex; align-items:center; gap:8px}
       <b>칭호</b> 플레이 스타일에 따라 칭호가 붙어요
     </div>
     <button class="btn jelly" id="startBtn">선물 열고 시작!</button>
-    <button class="btn ghost" id="startRank">순위표 보기</button>
+    <div class="btn-row">
+      <button class="btn ghost" id="startRank">순위표 보기</button>
+      <a class="btn ghost" href="../index.html">GIFT PICK 홈</a>
+    </div>
   </div>
 </div>
 
